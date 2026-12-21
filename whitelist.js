@@ -415,10 +415,33 @@ export function observeBarMutations(retries = 10) {
         barObserver = null;
     }
 
+    let cachedThirdPartyRegistry = null;
+    let cachedThirdPartyLen = -1;
+    let cachedThirdPartyIds = new Set();
     barObserver = new MutationObserver((mutations) => {
+        let hasElementChange = false;
+        for (let i = 0; i < mutations.length; i++) {
+            const m = mutations[i];
+            if (m.type !== 'childList') continue;
+            for (let j = 0; j < m.addedNodes.length; j++) {
+                if (m.addedNodes[j].nodeType === 1) { hasElementChange = true; break; }
+            }
+            if (hasElementChange) break;
+            for (let j = 0; j < m.removedNodes.length; j++) {
+                if (m.removedNodes[j].nodeType === 1) { hasElementChange = true; break; }
+            }
+            if (hasElementChange) break;
+        }
+        if (!hasElementChange) return;
+
         const qrBar = document.getElementById('qr--bar');
-        const thirdPartyIds = new Set(getThirdPartyRegistry().map(ext => ext.dom_id).filter(Boolean));
-        const hasRelevant = mutations.some(m => isRelevantBarMutation(m, qrBar, thirdPartyIds));
+        const registry = getThirdPartyRegistry();
+        if (registry !== cachedThirdPartyRegistry || registry.length !== cachedThirdPartyLen) {
+            cachedThirdPartyRegistry = registry;
+            cachedThirdPartyLen = registry.length;
+            cachedThirdPartyIds = new Set(registry.map(ext => ext.dom_id).filter(Boolean));
+        }
+        const hasRelevant = mutations.some(m => isRelevantBarMutation(m, qrBar, cachedThirdPartyIds));
         if (!hasRelevant) return;
 
         clearTimeout(debounceTimer);

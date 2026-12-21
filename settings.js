@@ -39,6 +39,11 @@ function injectAutoShrinkStyle() {
         #send_form:hover #qr--bar {
             height: var(--buttons-bar-height); 
         }
+        @media (max-width: 768px), (hover: none), (pointer: coarse) {
+            #qr--bar {
+                transition: none;
+            }
+        }
     `;
     document.head.appendChild(style);
 }
