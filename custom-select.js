@@ -5,6 +5,7 @@ const enhancedRoots = new WeakSet();
 
 let openInstance = null;
 let activeDomObserver = null;
+let menuRepositionRaf = null;
 let globalListenersBound = false;
 let nextId = 0;
 
@@ -74,6 +75,10 @@ function isTriggerVisible(instance) {
 }
 
 function stopMenuDomObserver() {
+    if (menuRepositionRaf !== null) {
+        cancelAnimationFrame(menuRepositionRaf);
+        menuRepositionRaf = null;
+    }
     if (activeDomObserver) {
         activeDomObserver.disconnect();
         activeDomObserver = null;
@@ -84,11 +89,15 @@ function startMenuDomObserver(instance) {
     stopMenuDomObserver();
 
     const observer = new MutationObserver(() => {
-        if (openInstance !== instance) return;
-        positionMenu(instance);
-        if (openInstance === instance) {
-            scheduleMenuVisibilityCheck(instance);
-        }
+        if (openInstance !== instance || menuRepositionRaf !== null) return;
+        menuRepositionRaf = requestAnimationFrame(() => {
+            menuRepositionRaf = null;
+            if (openInstance !== instance) return;
+            positionMenu(instance);
+            if (openInstance === instance) {
+                scheduleMenuVisibilityCheck(instance);
+            }
+        });
     });
 
     let node = instance.wrapper;
@@ -742,7 +751,7 @@ function ensureGlobalListeners() {
         if (!openInstance) return;
         if (event.target instanceof Node && openInstance.menu.contains(event.target)) return;
         positionMenu(openInstance);
-    }, true);
+    }, { capture: true, passive: true });
 
     document.addEventListener('transitionend', (event) => {
         if (!openInstance) return;

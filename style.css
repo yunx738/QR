@@ -2669,10 +2669,10 @@ body .qr-custom-select-option.is-disabled {
     font-weight: bold;
     vertical-align: middle;
     line-height: normal;
-    animation: pulse-red 2s infinite;
 }
 .qr-new-badge.visible {
     display: inline-block;
+    animation: pulse-red 2s infinite;
 }
 
 @keyframes pulse-red {
@@ -5658,5 +5658,48 @@ html body.qra-theme-classical :is(#qr-assistant, .qr-preview-menu):is(#qr-assist
 
     .qr-theme-opt-main {
         gap: 9px;
+    }
+}
+
+/* 移动端 GPU 合成减负：适度降低大面积 backdrop-filter / filter 模糊半径，保留毛玻璃观感 */
+@media (max-width: 768px), (pointer: coarse) {
+    #quick-reply-backdrop.visible {
+        backdrop-filter: blur(2px);
+        -webkit-backdrop-filter: blur(2px);
+    }
+
+    body.qr-panel-glass :is(#qr-assistant, .qr-preview-menu).qr-panel-glass {
+        backdrop-filter: blur(8px) saturate(135%) !important;
+        -webkit-backdrop-filter: blur(8px) saturate(135%) !important;
+    }
+
+    body.qr-panel-glass :is(#qr-assistant, .qr-preview-menu).qr-panel-glass.qr-panel-has-bg::before {
+        filter: blur(5px) saturate(120%);
+    }
+
+    body.qr-panel-glass :is(#qr-assistant, .qr-preview-menu).qr-panel-glass #qr-assistant-onboarding-header,
+    body.qr-panel-glass :is(#qr-assistant, .qr-preview-menu).qr-panel-glass #qr-preview-exit-container {
+        backdrop-filter: blur(6px) saturate(125%);
+        -webkit-backdrop-filter: blur(6px) saturate(125%);
+    }
+
+    body :is(#qr-assistant, .qr-preview-menu).qr-panel-has-bg:not(.qr-panel-glass) #qr-assistant-onboarding-header,
+    body :is(#qr-assistant, .qr-preview-menu).qr-panel-has-bg:not(.qr-panel-glass) #qr-preview-exit-container {
+        backdrop-filter: blur(6px) saturate(115%);
+        -webkit-backdrop-filter: blur(6px) saturate(115%);
+    }
+
+    body > .qr-ob-icon-menu,
+    body .qr-custom-select-menu,
+    .qr-modal-box#qr-assistant-modal-setting-help,
+    :is(html, body) > .qr-panel-bg-menu {
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .qr-new-badge.visible {
+        animation: none;
     }
 }

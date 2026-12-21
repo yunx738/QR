@@ -269,11 +269,17 @@ function disableMenuCleanerQrFold(menuCleaner) {
     }
 }
 
-function syncRocketWithMenuCleaner(retries = 120) {
+function getMenuCleanerRetryDelay(attempt) {
+    if (attempt < 5) return 1000;
+    if (attempt < 10) return 2000;
+    return 5000;
+}
+
+function syncRocketWithMenuCleaner(retries = 12, attempt = 0) {
     const menuCleaner = window.__mc3;
     if (!menuCleaner?.settings || typeof menuCleaner.applyAll !== 'function') {
         if (retries > 0) {
-            setTimeout(() => syncRocketWithMenuCleaner(retries - 1), 1000);
+            setTimeout(() => syncRocketWithMenuCleaner(retries - 1, attempt + 1), getMenuCleanerRetryDelay(attempt));
         }
         return;
     }
@@ -281,7 +287,7 @@ function syncRocketWithMenuCleaner(retries = 120) {
     const changed = ensureRocketOrderInMenuCleaner(menuCleaner);
     if (changed === null) {
         if (retries > 0) {
-            setTimeout(() => syncRocketWithMenuCleaner(retries - 1), 1000);
+            setTimeout(() => syncRocketWithMenuCleaner(retries - 1, attempt + 1), getMenuCleanerRetryDelay(attempt));
         }
         return;
     }

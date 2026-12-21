@@ -49,17 +49,26 @@ function removeAutoShrinkStyle() {
 }
 
 // 导出滑块定位函数，供 index.js 在面板打开时调用
+let lastTabGliderKey = '';
 export function updateTabGliderState() {
     const tabBar = document.getElementById(Constants.ID_SETTINGS_TAB_BAR);
-    const activeTab = tabBar?.querySelector('.qr-settings-tab-item.active');
-    const glider = tabBar?.querySelector('.qr-tab-glider');
+    if (!tabBar || tabBar.closest('.drawer-content.closedDrawer')) return;
 
-    // 仅当 Tab 存在且可见（宽度大于0）时计算，防止初始化隐藏时计算为 0
-    if (activeTab && glider && activeTab.offsetWidth > 0) {
-        glider.style.width = `${activeTab.offsetWidth}px`;
-        glider.style.transform = `translateX(${activeTab.offsetLeft}px)`;
-        glider.style.opacity = '1';
-    }
+    const activeTab = tabBar.querySelector('.qr-settings-tab-item.active');
+    const glider = tabBar.querySelector('.qr-tab-glider');
+    if (!activeTab || !glider) return;
+
+    // 仅当 Tab 存在且可见（宽度大于0）时计算，合并读写并短路重复更新
+    const width = activeTab.offsetWidth;
+    if (width <= 0) return;
+    const left = activeTab.offsetLeft;
+    const key = `${width}:${left}`;
+    if (lastTabGliderKey === key && glider.style.opacity === '1') return;
+
+    lastTabGliderKey = key;
+    glider.style.width = `${width}px`;
+    glider.style.transform = `translateX(${left}px)`;
+    glider.style.opacity = '1';
 }
 
 let characterAvatarResizeObserver = null;
@@ -121,17 +130,68 @@ function observeCharacterAvatarContainer(button, avatarImg) {
 }
 
 // settings.js -> updateIconDisplay
+let lastIconRenderSignature = '';
+let lastIconButtonRef = null;
 export function updateIconDisplay() {
     const button = sharedState.domElements.rocketButton;
     if (!button) return;
-
-    disconnectCharacterAvatarObserver();
 
     const settings = window.SillyTavern.getContext().extensionSettings[Constants.EXTENSION_NAME];
     const iconType = settings.iconType || Constants.ICON_TYPES.STAR;
     const customIconUrl = settings.customIconUrl || '';
     const faIconCode = settings.faIconCode || '';
     const sizeMode = settings.builtinIconSize || 'match'; // 内置图标大小模式
+
+    const sendBtn = document.getElementById('send_but');
+    const isPrimarySend = Boolean(sendBtn && sendBtn.classList.contains('primary-button'));
+
+    let dynamicSrc = '';
+    let customIconSize = '1.2';
+    if (iconType === Constants.ICON_TYPES.CUSTOM && customIconUrl) {
+        const savedCustomIcons = settings.savedCustomIcons || [];
+        const currentIconConfig = savedCustomIcons.find(icon => icon.url === customIconUrl);
+        customIconSize = (currentIconConfig && currentIconConfig.size) ? currentIconConfig.size : '1.2';
+    } else if (iconType === Constants.ICON_TYPES.CHARACTER_CARD) {
+        const avatarImg = document.querySelector("#avatar_load_preview");
+        dynamicSrc = avatarImg?.src || '';
+    } else if (iconType === Constants.ICON_TYPES.USER_AVATAR) {
+        const { thumbUrl } = getCurrentUserAvatarInfo();
+        dynamicSrc = thumbUrl || '';
+    }
+
+    const renderSignature = JSON.stringify([
+        iconType,
+        customIconUrl,
+        customIconSize,
+        faIconCode,
+        sizeMode,
+        dynamicSrc,
+        isPrimarySend,
+        Boolean(sendBtn),
+    ]);
+    if (lastIconButtonRef === button && lastIconRenderSignature === renderSignature && button.childElementCount > 0) {
+        return;
+    }
+
+    disconnectCharacterAvatarObserver();
+
+    // 先批量读取 sendBtn 计算样式，避免清空/修改 button 后触发强制同步样式重算
+    let sendStyleSnapshot = null;
+    if (sendBtn) {
+        const sendBtnComputed = window.getComputedStyle(sendBtn);
+        const innerIcon = sendBtn.querySelector('i');
+        const sourceElement = innerIcon || sendBtn;
+        const sourceComputed = sourceElement === sendBtn ? sendBtnComputed : window.getComputedStyle(sourceElement);
+        sendStyleSnapshot = {
+            color: sendBtnComputed.color,
+            cursor: sendBtnComputed.cursor,
+            fontSize: sendBtnComputed.fontSize,
+            sourceFontSize: sourceComputed.fontSize,
+            paddingTop: sourceComputed.paddingTop,
+            paddingBottom: sourceComputed.paddingBottom,
+            marginTop: sourceComputed.marginTop,
+        };
+    }
 
     // 菜单精简器等外部脚本通过内联 order 管理输入栏排序，
     // 重建图标时必须保留，否则小火箭会先跳回输入栏最左侧再被重排，表现为“图标互换”。
@@ -145,8 +205,7 @@ export function updateIconDisplay() {
     button.className = '';
 
     // 2. 基础类名适配
-    const sendBtn = document.getElementById('send_but');
-    if (sendBtn && sendBtn.classList.contains('primary-button')) button.classList.add('primary-button');
+    if (isPrimarySend) button.classList.add('primary-button');
     else button.classList.add('secondary-button');
 
     if (preservedOrder) button.style.setProperty('order', preservedOrder, preservedOrderPriority);
@@ -160,14 +219,8 @@ export function updateIconDisplay() {
         img.src = customIconUrl;
         img.alt = "icon";
 
-        // 查找当前图标对应的配置以获取：
-        const savedCustomIcons = settings.savedCustomIcons || [];
-        const currentIconConfig = savedCustomIcons.find(icon => icon.url === customIconUrl);
-        // 如果找到了配置且有size字段则使用，否则默认1.2
-        const iconSize = (currentIconConfig && currentIconConfig.size) ? currentIconConfig.size : '1.2';
-
         // 始终使用相对单位 em，使其随按钮字体大小自适应
-        img.style.height = iconSize + 'em';
+        img.style.height = customIconSize + 'em';
         img.style.width = 'auto';
         img.style.verticalAlign = 'middle';
         img.style.display = 'inline-block';
@@ -177,14 +230,14 @@ export function updateIconDisplay() {
         myIconElement = img;
 
     } else if (iconType === Constants.ICON_TYPES.CHARACTER_CARD) {
-        const avatarImg = document.querySelector("#avatar_load_preview");
-        if (avatarImg && avatarImg.src) {
+        if (dynamicSrc) {
             const img = document.createElement('img');
-            img.src = avatarImg.src;
+            img.src = dynamicSrc;
             img.alt = "character";
             img.className = 'qr-character-avatar';
             img.onerror = () => {
                 disconnectCharacterAvatarObserver();
+                lastIconRenderSignature = '';
                 button.innerHTML = '<i class="fa-solid fa-user"></i>';
             };
             button.appendChild(img);
@@ -195,14 +248,14 @@ export function updateIconDisplay() {
         }
 
     } else if (iconType === Constants.ICON_TYPES.USER_AVATAR) {
-        const { thumbUrl } = getCurrentUserAvatarInfo();
-        if (thumbUrl) {
+        if (dynamicSrc) {
             const img = document.createElement('img');
-            img.src = thumbUrl;
+            img.src = dynamicSrc;
             img.alt = "user";
             img.className = 'qr-character-avatar qr-user-avatar';
             img.onerror = () => {
                 disconnectCharacterAvatarObserver();
+                lastIconRenderSignature = '';
                 button.innerHTML = '<i class="fa-solid fa-user"></i>';
             };
             button.appendChild(img);
@@ -235,36 +288,33 @@ export function updateIconDisplay() {
         myIconElement = button.querySelector('i');
     }
 
-    // 4. 深度样式同步 (完全自适应)
-    if (sendBtn) {
-        const sendBtnComputed = window.getComputedStyle(sendBtn);
-
+    // 4. 深度样式同步 (使用预读取快照，避免写后读)
+    if (sendStyleSnapshot) {
         button.style.display = 'flex';
         button.style.alignItems = 'center';
         button.style.justifyContent = 'center';
-        button.style.color = sendBtnComputed.color;
-        button.style.cursor = sendBtnComputed.cursor;
-        button.style.fontSize = sendBtnComputed.fontSize; // 同步原生字号
-
-        const innerIcon = sendBtn.querySelector('i');
-        const sourceElement = innerIcon || sendBtn;
-        const sourceComputed = window.getComputedStyle(sourceElement);
+        button.style.color = sendStyleSnapshot.color;
+        button.style.cursor = sendStyleSnapshot.cursor;
+        button.style.fontSize = sendStyleSnapshot.fontSize; // 同步原生字号
 
         if (myIconElement) {
             const isCharacterAvatar = myIconElement.classList.contains('qr-character-avatar');
             if (!isCharacterAvatar) {
-                myIconElement.style.paddingTop = sourceComputed.paddingTop;
-                myIconElement.style.paddingBottom = sourceComputed.paddingBottom;
-                myIconElement.style.marginTop = sourceComputed.marginTop;
+                myIconElement.style.paddingTop = sendStyleSnapshot.paddingTop;
+                myIconElement.style.paddingBottom = sendStyleSnapshot.paddingBottom;
+                myIconElement.style.marginTop = sendStyleSnapshot.marginTop;
             }
 
             // 仅在"与发送按钮保持一致"模式下才同步图标字号；自定义大小模式下不覆盖
-            if (sizeMode === 'match' && sourceComputed.fontSize !== sendBtnComputed.fontSize) {
-                 myIconElement.style.fontSize = sourceComputed.fontSize;
-                 button.style.fontSize = 'inherit';
+            if (sizeMode === 'match' && sendStyleSnapshot.sourceFontSize !== sendStyleSnapshot.fontSize) {
+                myIconElement.style.fontSize = sendStyleSnapshot.sourceFontSize;
+                button.style.fontSize = 'inherit';
             }
         }
     }
+
+    lastIconButtonRef = button;
+    lastIconRenderSignature = renderSignature;
 
     if (myIconElement?.classList?.contains('qr-character-avatar')) {
         observeCharacterAvatarContainer(button, myIconElement);
@@ -1488,10 +1538,7 @@ export function loadAndApplySettings() {
         updateTabGliderState();
     }, 100); // 略微延迟等待 DOM 渲染布局
 
-    // 刷新更新 UI 状态 (使用缓存或静默检测)
-    refreshUpdateUI(false);
-
-    // 初始化白名单说明区域的显隐
+    // 初始化白名单说明区域的显隐（更新检测交由 initializePlugin 统一后台触发，避免启动重复调用）
     const helpBox = document.getElementById(Constants.ID_WHITELIST_HELP_BOX);
     if (helpBox) {
         helpBox.style.display = settings.hideWhitelistHelp ? 'none' : 'block';
@@ -2272,7 +2319,7 @@ export function togglePanelBgMenu(trigger, menu) {
 
     document.addEventListener('pointerdown', onOutside, true);
     document.addEventListener('keydown', onKey, true);
-    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
     window.addEventListener('resize', onResize, { passive: true });
     window.visualViewport?.addEventListener('resize', onResize, { passive: true });
 

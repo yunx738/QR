@@ -9,6 +9,16 @@ const TWINTAIL_LAUNCHER_BTN_NAME = '⚙ 双马尾插件';
 const TWINTAIL_LAUNCHER_BTN_KEYWORD = '双马尾';
 
 const savedDisplayMap = new WeakMap();
+const TWINTAIL_SCRIPT_CACHE_TTL_MS = 5000;
+let cachedTwinTailScriptId = null;
+let cachedTwinTailScriptCheckedAt = 0;
+
+function setClassFlag(el, className, shouldHave) {
+    if (!el || !el.classList) return;
+    if (el.classList.contains(className) !== shouldHave) {
+        el.classList.toggle(className, shouldHave);
+    }
+}
 
 function getTwinTailDomButton() {
     return document.getElementById(TWINTAIL_DOM_BTN_ID);
@@ -30,22 +40,48 @@ function findEnabledTwinTailScriptId() {
     }
     if (!enabledButtonsMap || typeof enabledButtonsMap !== 'object') return null;
 
+    // 优先命中短 TTL 缓存，避免每次 DOM 变更都触发 collectJsrScriptMetadata() 的全量脚本树深拷贝
+    const now = Date.now();
+    if (cachedTwinTailScriptId && (now - cachedTwinTailScriptCheckedAt) < TWINTAIL_SCRIPT_CACHE_TTL_MS) {
+        const cachedBtns = enabledButtonsMap[cachedTwinTailScriptId];
+        if (Array.isArray(cachedBtns) && cachedBtns.length > 0) {
+            return cachedTwinTailScriptId;
+        }
+    }
+
+    const scriptIds = Object.keys(enabledButtonsMap);
+
+    // 先做零深拷贝的精确入口按钮名匹配
+    for (const scriptId of scriptIds) {
+        const buttons = enabledButtonsMap[scriptId];
+        if (!Array.isArray(buttons) || buttons.length === 0) continue;
+        if (buttons.some((btn) => btn?.button_name?.trim() === TWINTAIL_LAUNCHER_BTN_NAME)) {
+            cachedTwinTailScriptId = scriptId;
+            cachedTwinTailScriptCheckedAt = now;
+            return scriptId;
+        }
+    }
+
+    // 仅在精确匹配未命中时回退脚本元数据（前缀 + 关键字）查询
     const { scriptNameMap } = collectJsrScriptMetadata();
 
-    for (const scriptId of Object.keys(enabledButtonsMap)) {
+    for (const scriptId of scriptIds) {
         const buttons = enabledButtonsMap[scriptId];
         if (!Array.isArray(buttons) || buttons.length === 0) continue;
 
         const scriptName = scriptNameMap.get(scriptId);
         const matchesByName = isTwinTailScriptName(scriptName)
             && buttons.some((btn) => btn?.button_name?.includes(TWINTAIL_LAUNCHER_BTN_KEYWORD));
-        const matchesByLauncher = buttons.some((btn) => btn?.button_name?.trim() === TWINTAIL_LAUNCHER_BTN_NAME);
 
-        if (matchesByName || matchesByLauncher) {
+        if (matchesByName) {
+            cachedTwinTailScriptId = scriptId;
+            cachedTwinTailScriptCheckedAt = now;
             return scriptId;
         }
     }
 
+    cachedTwinTailScriptId = null;
+    cachedTwinTailScriptCheckedAt = now;
     return null;
 }
 
@@ -59,9 +95,11 @@ function hideTwinTailDomButton(domBtn) {
             });
         }
     }
-    domBtn.style.setProperty('display', 'none', 'important');
-    domBtn.classList.add('qrq-hidden-by-plugin');
-    domBtn.classList.remove('qrq-whitelisted-original');
+    if (domBtn.style.getPropertyValue('display') !== 'none' || domBtn.style.getPropertyPriority('display') !== 'important') {
+        domBtn.style.setProperty('display', 'none', 'important');
+    }
+    setClassFlag(domBtn, 'qrq-hidden-by-plugin', true);
+    setClassFlag(domBtn, 'qrq-whitelisted-original', false);
 }
 
 export function restoreTwinTailDomButton(domBtn = getTwinTailDomButton()) {
@@ -77,7 +115,8 @@ export function restoreTwinTailDomButton(domBtn = getTwinTailDomButton()) {
         }
     }
 
-    domBtn.classList.remove('qrq-hidden-by-plugin', 'qrq-whitelisted-original');
+    setClassFlag(domBtn, 'qrq-hidden-by-plugin', false);
+    setClassFlag(domBtn, 'qrq-whitelisted-original', false);
 }
 
 /**
